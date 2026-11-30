@@ -8,6 +8,7 @@
 
 #define MAX_LOADSTRING 100
 #define SET_CHECK_GRAVITY_TIMER 1
+#define SET_LIFE_TIMER 2
 
 // 전역 변수:
 HINSTANCE hInst;                                // 현재 인스턴스입니다.
@@ -144,6 +145,15 @@ float velocityY = 0;
 ///게임상태 변수 선언 0->실행중 1->게임일시중지 2->게임오버
 int gameRunning = 0;
 
+///남은 라이프 시간 (초)
+int lifeTime = 60;
+
+///라이프 타이머가 시작되었는지 확인
+bool lifeTimerStarted = false;
+
+///라이프 게이지 바
+RECT lifeBar = { 750, 100, 780, 700 };
+
 ///스크롤상태 변수 선언 true->스크롤중 false->스크롤하지않음
 bool isScroll = false;
 
@@ -227,8 +237,8 @@ void CreateRandomPlatform(int minY, int maxY, std::vector<int> basicY)
     ///이미 생성된 발판들의 실제 y좌표를 공유하기 위함
     std::vector<int> usedY = basicY;
 
-    ///type1의 발판을 3~5개 중에 만든다
-    for (int i = 0; i < rand() % 5 + 3; i++) {
+    ///type1의 발판을 2~5개 중에 만든다
+    for (int i = 0; i < rand() % 5 + 2; i++) {
 
         ///새로운 랜덤 y좌표 생성
         int randomY = rand() % (maxY - minY + 1) + minY;
@@ -275,8 +285,8 @@ void CreateRandomPlatform(int minY, int maxY, std::vector<int> basicY)
         AddPlatform(rand() % 541 + 80, platformY, 1);
     }
 
-    ///type2의 발판을 3~5개 중에 만든다
-    for (int i = 0; i < rand() % 5 + 3; i++) {
+    ///type2의 발판을 2~5개 중에 만든다
+    for (int i = 0; i < rand() % 5 + 2; i++) {
 
         ///새로운 랜덤 y좌표 생성
         int randomY = rand() % (maxY - minY + 1) + minY;
@@ -330,13 +340,26 @@ int basicPathLastY = 0;
 /// 최소 길 보장(y좌표는 일정 간격을 둔다. 플레이어가 이동할 수 있게 하기 위함)
 void CreateBasicPath()
 {
-    wchar_t debugText[100];
+    //wchar_t debugText[100];
 
-    swprintf_s(debugText, 100,
-        L"호출 내부 basicPathLastY : %d\n",
-        basicPathLastY);
+    //swprintf_s(debugText, 100,
+    //    L"호출 내부 basicPathLastY : %d\n",
+    //    basicPathLastY);
 
-    OutputDebugString(debugText);
+    //OutputDebugString(debugText);
+
+    ///재미를 위해 기본 경로에 깨짐 발판 무조건 추가
+    int platformType[6] = { 0, 0, 0, 2, 2, 2 };
+
+    ///발판 종류를 무작위로 섞는다
+    for (int i = 0; i < 6; i++)
+    {
+        int randomIndex = rand() % 6;
+
+        int temp = platformType[i];
+        platformType[i] = platformType[randomIndex];
+        platformType[randomIndex] = temp;
+    }
 
     ///초기 기본 경로 생성
     if (basicPathLastY == 0)
@@ -354,7 +377,7 @@ void CreateBasicPath()
         {
             int platformY = y - 50;
 
-            AddPlatform(rand() % 581 + 50, platformY, 0);
+            AddPlatform(rand() % 581 + 50, platformY, platformType[i]);
 
             ///기본 발판의 실제 Y좌표 저장
             basicY.push_back(platformY);
@@ -386,12 +409,13 @@ void CreateBasicPath()
         {
             int platformY = y;
 
-            wchar_t debugText[100];
-            swprintf_s(debugText, 100,
-                L"새 기본 발판 생성 Y : %d\n", platformY);
-            OutputDebugString(debugText);
+            //wchar_t debugText[100];
+            //swprintf_s(debugText, 100,
+            //    L"새 기본 발판 생성 Y : %d\n", platformY);
+            //OutputDebugString(debugText);
 
-            AddPlatform(rand() % 581 + 50, platformY, 0);
+            AddPlatform(rand() % 581 + 50, platformY, platformType[i]);
+
 
             ///기본 발판의 실제 Y좌표 저장
             basicY.push_back(platformY);
@@ -418,173 +442,209 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
     case WM_TIMER:
     {
-        ///게임이 실행 중이 아니면 타이머 작업을 중단
-        if (gameRunning != 0) {
+        ///라이프 타이머
+        if (wParam == SET_LIFE_TIMER)
+        {
+            ///게임이 실행 중일 때만 시간 감소
+            if (gameRunning == 0)
+            {
+                lifeTime--;
+
+                ///남은 시간이 0이면 게임 오버
+                if (lifeTime <= 0)
+                {
+                    gameRunning = 2;
+
+                    ///라이프 타이머 종료
+                    KillTimer(hWnd, SET_LIFE_TIMER);
+                }
+
+                ///화면 갱신
+                InvalidateRect(hWnd, NULL, FALSE);
+            }
+
             return 0;
         }
 
-        if (bgScroll.top >= player.top)
+        ///중력 타이머
+        if (wParam == SET_CHECK_GRAVITY_TIMER)
         {
-            isScroll = true;
-        }
-
-
-        ///중력 적용 전의 plater bottom 값 저장
-        int savedBottom = player.bottom;
-
-        ///발판의 스크롤 전 top을 임시로 저장하는 벡터 설정
-        std::vector<int> tmpTop;
-
-        ///모든 발판의 기존 top을 저장
-        ///스크롤이 발생하더라도 이전 위치를 비교할 수 있도록 매 프레임 저장
-        for (int i = 0; i < platforms.size(); i++)
-        {
-            tmpTop.push_back(platforms[i].position.top);
-        }
-
-        ///SET_CHECK_GRAVITY_TIMER에서 수행할 작업
-        velocityY += gravity;
-
-        ///이번 프레임의 예상 위치(스크롤 기준이 된다)
-        int nextTop = player.top + (int)velocityY;
-        int nextBottom = player.bottom + (int)velocityY;
-
-        ///스크롤이 시작되지 않은 상태에서 바닥에 도달했는지 판단
-        if (isScroll == false)
-        {
-            ///플레이어의 예상 bottom이 바닥 경계에 도달했는지 확인
-            if (nextBottom >= bg.bottom - 2)
-            {
-                ///플레이어가 바닥에 정확히 닿도록 위치 보정
-                nextBottom = bg.bottom - 2;
-                nextTop = nextBottom - 50;
-
-                ///플레이어의 낙하 속도를 초기화
-                velocityY = 0;
-
-                ///게임오버 상태로 변경
-                gameRunning = 2;
+            ///게임이 실행 중이 아니면 타이머 작업을 중단
+            if (gameRunning != 0) {
+                return 0;
             }
-        }
 
-        ///상승 스크롤
+            if (bgScroll.top >= player.top)
+            {
+                isScroll = true;
+            }
 
-        wchar_t debugText[100];
 
-        swprintf_s(debugText, 100,
-            L"player.bottom : %d / basicPathLastY : %d\n",
-            player.bottom, basicPathLastY);
+            ///중력 적용 전의 plater bottom 값 저장
+            int savedBottom = player.bottom;
 
-        OutputDebugString(debugText);
-        if (bgScroll.top >= nextTop && velocityY < 0)
-        {
-            ///플레이어가 기준점 위로 올라가려는 경우
-            int scrollAmount = bgScroll.top - nextTop;
+            ///발판의 스크롤 전 top을 임시로 저장하는 벡터 설정
+            std::vector<int> tmpTop;
 
-            player.top = bgScroll.top;
-            player.bottom = bgScroll.top + 50;
-
-            ///발판들을 아래로 이동
+            ///모든 발판의 기존 top을 저장
+            ///스크롤이 발생하더라도 이전 위치를 비교할 수 있도록 매 프레임 저장
             for (int i = 0; i < platforms.size(); i++)
             {
-                platforms[i].position.top += scrollAmount;
-                platforms[i].position.bottom += scrollAmount;
+                tmpTop.push_back(platforms[i].position.top);
             }
 
-            ///기본 경로 생성 기준 변경
-            basicPathLastY += scrollAmount;
+            ///SET_CHECK_GRAVITY_TIMER에서 수행할 작업
+            velocityY += gravity;
 
-            if (player.top -150 <= basicPathLastY)
+            ///이번 프레임의 예상 위치(스크롤 기준이 된다)
+            int nextTop = player.top + (int)velocityY;
+            int nextBottom = player.bottom + (int)velocityY;
+
+            ///스크롤이 시작되지 않은 상태에서 바닥에 도달했는지 판단
+            if (isScroll == false)
             {
-                CreateBasicPath();
-            }
-        }
-        ///하강 스크롤
-        else if (bgScroll.bottom <= nextBottom && velocityY > 0)
-        {
-            ///플레이어가 기준점을 넘어간 만큼 계산
-            int scrollAmount = nextBottom - bgScroll.bottom;
-
-            ///플레이어를 기준점에 고정
-            player.bottom = bgScroll.bottom;
-            player.top = bgScroll.bottom - 50;
-
-            ///발판들을 위로 이동
-            for (int i = 0; i < platforms.size(); i++)
-            {
-                platforms[i].position.top -= scrollAmount;
-                platforms[i].position.bottom -= scrollAmount;
-            }
-
-            ///기본 경로 생성의 기준 위치를 변경
-            basicPathLastY -= scrollAmount;
-
-            if (player.top <= basicPathLastY)
-            {
-                CreateBasicPath();
-            }
-        }
-        else
-        {
-            ///기존 중력 이동
-            player.top = nextTop;
-            player.bottom = nextBottom;
-        }
-
-        ///player가 platform과 충돌하는지 판단합니다
-        ///플레이어가 착지했는지 확인
-
-        if (velocityY > 0)
-        {
-            for (int i = 0; i < platforms.size(); i++)
-            {
-                ///발판의 스크롤 전 위치와 현재 위치를 비교하여 착지 판정
-                if (savedBottom <= tmpTop[i] &&
-                    player.bottom >= platforms[i].position.top &&
-                    player.left < platforms[i].position.right &&
-                    player.right > platforms[i].position.left)
+                ///플레이어의 예상 bottom이 바닥 경계에 도달했는지 확인
+                if (nextBottom >= bg.bottom - 2)
                 {
-                    ///착지 처리
-                    player.bottom = platforms[i].position.top;
-                    player.top = player.bottom - 50;
+                    ///플레이어가 바닥에 정확히 닿도록 위치 보정
+                    nextBottom = bg.bottom - 2;
+                    nextTop = nextBottom - 50;
 
-                    ///플레이어의 점프 속도 초기화
-                    velocityY = -13;
+                    ///플레이어의 낙하 속도를 초기화
+                    velocityY = 0;
 
-                    ///깨짐 발판이면 제거
-                    if (platforms[i].type == 2)
+                    ///게임오버 상태로 변경
+                    gameRunning = 2;
+                }
+            }
+
+            ///상승 스크롤
+
+            wchar_t debugText[100];
+
+            swprintf_s(debugText, 100,
+                L"player.bottom : %d / basicPathLastY : %d\n",
+                player.bottom, basicPathLastY);
+
+            OutputDebugString(debugText);
+            if (bgScroll.top >= nextTop && velocityY < 0)
+            {
+                ///플레이어가 기준점 위로 올라가려는 경우
+                int scrollAmount = bgScroll.top - nextTop;
+
+                player.top = bgScroll.top;
+                player.bottom = bgScroll.top + 50;
+
+                ///발판들을 아래로 이동
+                for (int i = 0; i < platforms.size(); i++)
+                {
+                    platforms[i].position.top += scrollAmount;
+                    platforms[i].position.bottom += scrollAmount;
+                }
+
+                ///기본 경로 생성 기준 변경
+                basicPathLastY += scrollAmount;
+
+                if (player.top - 150 <= basicPathLastY)
+                {
+                    CreateBasicPath();
+                }
+            }
+            ///하강 스크롤
+            else if (bgScroll.bottom <= nextBottom && velocityY > 0)
+            {
+                ///플레이어가 기준점을 넘어간 만큼 계산
+                int scrollAmount = nextBottom - bgScroll.bottom;
+
+                ///플레이어를 기준점에 고정
+                player.bottom = bgScroll.bottom;
+                player.top = bgScroll.bottom - 50;
+
+                ///발판들을 위로 이동
+                for (int i = 0; i < platforms.size(); i++)
+                {
+                    platforms[i].position.top -= scrollAmount;
+                    platforms[i].position.bottom -= scrollAmount;
+                }
+
+                ///기본 경로 생성의 기준 위치를 변경
+                basicPathLastY -= scrollAmount;
+
+                if (player.top <= basicPathLastY)
+                {
+                    CreateBasicPath();
+                }
+            }
+            else
+            {
+                ///기존 중력 이동
+                player.top = nextTop;
+                player.bottom = nextBottom;
+            }
+
+            ///player가 platform과 충돌하는지 판단합니다
+            ///플레이어가 착지했는지 확인
+
+            if (velocityY > 0)
+            {
+                for (int i = 0; i < platforms.size(); i++)
+                {
+                    ///발판의 스크롤 전 위치와 현재 위치를 비교하여 착지 판정
+                    if (savedBottom <= tmpTop[i] &&
+                        player.bottom >= platforms[i].position.top &&
+                        player.left < platforms[i].position.right &&
+                        player.right > platforms[i].position.left)
                     {
-                        platforms.erase(platforms.begin() + i);
-                        i--;
+                        ///착지 처리
+                        player.bottom = platforms[i].position.top;
+                        player.top = player.bottom - 50;
+
+                        ///라이프 타이머가 아직 시작되지 않았다면 시작
+                        if (lifeTimerStarted == false)
+                        {
+                            ///일시정지 확인을 위해 타이머 메시지 남기기
+                            SetTimer(hWnd, SET_LIFE_TIMER, 1000, NULL);
+                            lifeTimerStarted = true;
+                        }
+
+                        ///플레이어의 점프 속도 초기화
+                        velocityY = -13;
+
+                        ///깨짐 발판이면 제거
+                        if (platforms[i].type == 2)
+                        {
+                            platforms.erase(platforms.begin() + i);
+                            i--;
+                        }
+
+                        break;
+                    }
+                }
+            }
+            ///type1인 발판을 움직이도록 구현
+
+            for (int i = 0; i < platforms.size(); i++) {
+                if (platforms[i].type == 1) {
+
+                    ///발판 이동
+                    platforms[i].position.right += platforms[i].movingDir;
+                    platforms[i].position.left += platforms[i].movingDir;
+
+                    ///오른쪽 경계에 도달하면 왼쪽으로 방향 변경
+                    if (platforms[i].position.right >= bg.right) {
+                        platforms[i].movingDir = -2;
                     }
 
-                    break;
+                    ///왼쪽 경계에 도달하면 오른쪽으로 방향 변경
+                    if (platforms[i].position.left <= bg.left) {
+                        platforms[i].movingDir = 2;
+                    }
                 }
             }
+
+
+            InvalidateRect(hWnd, NULL, FALSE);
         }
-        ///type1인 발판을 움직이도록 구현
-
-        for (int i = 0; i < platforms.size(); i++) {
-            if (platforms[i].type == 1) {
-
-                ///발판 이동
-                platforms[i].position.right += platforms[i].movingDir;
-                platforms[i].position.left += platforms[i].movingDir;
-
-                ///오른쪽 경계에 도달하면 왼쪽으로 방향 변경
-                if (platforms[i].position.right >= bg.right) {
-                    platforms[i].movingDir = -2;
-                }
-
-                ///왼쪽 경계에 도달하면 오른쪽으로 방향 변경
-                if (platforms[i].position.left <= bg.left) {
-                    platforms[i].movingDir = 2;
-                }
-            }
-        }
-
-
-        InvalidateRect(hWnd, NULL, FALSE);
         
     }
     break;
@@ -595,15 +655,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
         //시드 초기화
         srand(time(NULL));
-        wchar_t debugText[100];
+        //wchar_t debugText[100];
 
-        swprintf_s(debugText, 100,
-            L"호출 직전 player.bottom : %d / basicPathLastY : %d\n",
-            player.bottom, basicPathLastY);
+        //swprintf_s(debugText, 100,
+        //    L"호출 직전 player.bottom : %d / basicPathLastY : %d\n",
+        //    player.bottom, basicPathLastY);
 
-        OutputDebugString(debugText);
+        //OutputDebugString(debugText);
 
-        OutputDebugString(L"CreateBasicPath 호출\n");
+        //OutputDebugString(L"CreateBasicPath 호출\n");
 
         CreateBasicPath();
     }
@@ -727,24 +787,88 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             DeleteObject(playerBrush); ///플레이어 브러시 자원 해제
 
             ///발판 그리기
-            HBRUSH platformBrushType0 = CreateSolidBrush(RGB(120,60,80));
+            ///발판이 bg 영역 밖으로 그려지지 않도록 영역 제한
+            IntersectClipRect(hdc, bg.left, bg.top, bg.right, bg.bottom);
+
+            HBRUSH platformBrushType0 = CreateSolidBrush(RGB(120, 60, 80));
             HBRUSH platformBrushType1 = CreateSolidBrush(RGB(40, 140, 200));
             HBRUSH platformBrushType2 = CreateSolidBrush(RGB(15, 255, 35));
-            //FillRect(hdc, &platforms.position, platformBrush);
-            for (int i = 0; i < platforms.size(); i++) {
-                if(platforms[i].type == 0)
-                FillRect(hdc, &platforms[i].position, platformBrushType0);
-                
-                if(platforms[i].type==1)
-                FillRect(hdc, &platforms[i].position, platformBrushType1);
 
-                if(platforms[i].type==2)
-                FillRect(hdc, &platforms[i].position, platformBrushType2);
+            for (int i = 0; i < platforms.size(); i++) {
+                if (platforms[i].type == 0)
+                    FillRect(hdc, &platforms[i].position, platformBrushType0);
+
+                if (platforms[i].type == 1)
+                    FillRect(hdc, &platforms[i].position, platformBrushType1);
+
+                if (platforms[i].type == 2)
+                    FillRect(hdc, &platforms[i].position, platformBrushType2);
             }
+
             DeleteObject(platformBrushType0);
             DeleteObject(platformBrushType1);
             DeleteObject(platformBrushType2);
 
+
+            ///클리핑 영역 해제
+            SelectClipRgn(hdc, NULL);
+
+            ///라이프 게이지 바 그리기
+            ///라이프 게이지 바 테두리 그리기
+            HPEN lifeBarPen = CreatePen(BS_SOLID, 2, RGB(0, 0, 0));
+            HPEN oldLifeBarPen = (HPEN)SelectObject(hdc, lifeBarPen);
+
+            HBRUSH oldLifeBarBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+
+            Rectangle(hdc, lifeBar.left, lifeBar.top, lifeBar.right, lifeBar.bottom);
+
+            SelectObject(hdc, oldLifeBarBrush);
+            SelectObject(hdc, oldLifeBarPen);
+
+            DeleteObject(lifeBarPen);
+
+            ///남은 시간에 비례하여 라이프 게이지 높이 계산
+            int lifeBarHeight = (lifeTime * 600) / 60;
+
+            ///라이프 게이지의 실제 채워지는 영역 설정
+            RECT lifeFill;
+            lifeFill.left = lifeBar.left;
+            lifeFill.right = lifeBar.right;
+            lifeFill.bottom = lifeBar.bottom;
+            lifeFill.top = lifeBar.bottom - lifeBarHeight;
+
+            ///남은 시간에 따라 게이지 색상 변경
+            HBRUSH lifeBrush;
+
+            if (lifeTime > 30)
+            {
+                lifeBrush = CreateSolidBrush(RGB(0, 200, 0));
+            }
+            else if (lifeTime > 10)
+            {
+                lifeBrush = CreateSolidBrush(RGB(255, 200, 0));
+            }
+            else
+            {
+                lifeBrush = CreateSolidBrush(RGB(255, 0, 0));
+            }
+
+            ///라이프 게이지 채우기
+            FillRect(hdc, &lifeFill, lifeBrush);
+            DeleteObject(lifeBrush);
+
+            ///라이프 게이지 테두리
+            HPEN lifePen = CreatePen(BS_SOLID, 2, RGB(0, 0, 0));
+            HPEN oldLifePen = (HPEN)SelectObject(hdc, lifePen);
+
+            HBRUSH oldLifeBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+
+            Rectangle(hdc, lifeBar.left, lifeBar.top, lifeBar.right, lifeBar.bottom);
+
+            SelectObject(hdc, oldLifeBrush);
+            SelectObject(hdc, oldLifePen);
+
+            DeleteObject(lifePen);
 
             ///게임 일시정지 알리기
             if (gameRunning == 1)
