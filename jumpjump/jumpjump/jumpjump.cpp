@@ -152,7 +152,7 @@ int lifeTime = 60;
 bool lifeTimerStarted = false;
 
 ///라이프 게이지 바
-RECT lifeBar = { 750, 100, 780, 700 };
+RECT lifeBar = { 800, 100, 830, 700 };
 
 ///스크롤상태 변수 선언 true->스크롤중 false->스크롤하지않음
 bool isScroll = false;
@@ -172,6 +172,15 @@ RECT player = { 350,600,400,650 };
 ///발판 구조체 설정하기
 //RECT platform = { 250, 500, 450, 520 };
 
+///스코어 설정(인게임 스코어)
+int currentScore = 0;
+
+///베스트 스코어 설정
+int bestScore = 0;
+
+///스코어 계산 기준 설정
+int totalScrollDistance = 0;
+
 struct Platform
 {
     RECT position;
@@ -181,6 +190,11 @@ struct Platform
 
 std::vector<Platform> platforms;
 //Platform platform = { { 250, 300, 350, 320 },0 };
+
+void Scorefunc(int x, int y)
+{
+
+}
 
 void AddPlatform(int x, int y, int type)
 {
@@ -435,6 +449,53 @@ void CreateBasicPath()
     }
 }
 
+///새 게임 시작 시 기존 게임 정보를 초기화
+void ResetGame(HWND hWnd)
+{
+    ///현재 점수가 베스트 점수보다 높으면 베스트 점수 갱신
+    if (bestScore == 0 || currentScore > bestScore)
+    {
+        bestScore = currentScore;
+    }
+
+    ///점수 초기화
+    currentScore = 0;
+    totalScrollDistance = 0;
+
+    ///기존 발판 제거
+    platforms.clear();
+
+    ///플레이어 위치 초기화
+    player = { 350,600,400,650 };
+
+    ///플레이어 점프 속도 초기화
+    velocityY = 0;
+
+    ///게임 상태 초기화
+    gameRunning = 0;
+
+    ///스크롤 상태 초기화
+    isScroll = false;
+
+    ///라이프 시간 초기화
+    lifeTime = 60;
+
+    ///라이프 타이머 시작 여부 초기화
+    lifeTimerStarted = false;
+
+    ///기존 라이프 타이머 제거
+    KillTimer(hWnd, SET_LIFE_TIMER);
+
+    ///기본 경로 생성 기준 초기화
+    basicPathLastY = 0;
+
+    ///초기 발판 생성
+    CreateBasicPath();
+
+    ///화면 갱신
+    InvalidateRect(hWnd, NULL, FALSE);
+}
+
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -518,15 +579,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 }
             }
 
+            ///스크롤 생기기 전의 점수 계산
+            if (bgScroll.top < nextTop && velocityY < 0)
+            {
+                totalScrollDistance += (player.top - nextTop);
+                currentScore = totalScrollDistance;
+            }
+
             ///상승 스크롤
 
-            wchar_t debugText[100];
 
-            swprintf_s(debugText, 100,
-                L"player.bottom : %d / basicPathLastY : %d\n",
-                player.bottom, basicPathLastY);
-
-            OutputDebugString(debugText);
             if (bgScroll.top >= nextTop && velocityY < 0)
             {
                 ///플레이어가 기준점 위로 올라가려는 경우
@@ -549,8 +611,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 {
                     CreateBasicPath();
                 }
+
+                ///위쪽으로 스크롤된 거리만큼 점수 누적
+                totalScrollDistance += scrollAmount;
+
+                ///이동 거리를 현재 점수로 설정
+                currentScore = totalScrollDistance;
             }
+
+
             ///하강 스크롤
+
             else if (bgScroll.bottom <= nextBottom && velocityY > 0)
             {
                 ///플레이어가 기준점을 넘어간 만큼 계산
@@ -574,6 +645,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 {
                     CreateBasicPath();
                 }
+
+                ///하강 시 점수 차감
+                ///아래로 스크롤된 거리만큼 점수 차감
+                totalScrollDistance -= scrollAmount;
+
+                ///이동 거리를 현재 점수로 설정
+                currentScore = totalScrollDistance;
+
             }
             else
             {
@@ -734,7 +813,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             ///게임 오버 상태일 경우
             else if (gameRunning == 2)
             {
-                ///게임 재시작은 추후 초기화 함수 구현 시 연결
+                ///게임 실행 상태로 변경
+                gameRunning = 0;
+
+                ///새 게임 시작
+                ResetGame(hWnd);
             }
         }
         break;
@@ -870,6 +953,29 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
             DeleteObject(lifePen);
 
+            ///현재 점수 및 최고 점수 확인하게 하기
+            if (gameRunning == 0)
+            {
+
+                ///점수를 문자열로 바꾸기 위한 배열 설정
+                ///만약 점수가 1234점이라면 '1','2','3','4','\0'이 배열에 들어간다
+                wchar_t currentInfo[30] = { 0 ,};
+                wchar_t bestInfo[30] = { 0, };
+
+                ///swprintf()의 형태
+                ///swprintf(문자열배열, 배열크기, L"%d", 정수형변수)
+                /// sizeof()는 배열의 개수가 아닌 배열의 크기를 바이트 단위로 반환
+                /// sizeof(currentInfo)/sizeof(currentInfo[0]) 은 배열의 개수를 구한다
+                swprintf(currentInfo, sizeof(currentInfo)/sizeof(currentInfo[0]), L"%d", currentScore);
+                swprintf(bestInfo, sizeof(bestInfo)/sizeof(bestInfo[0]), L"%d", bestScore);
+                
+                TextOut(hdc, 705, 200, L"현재 점수", 5);
+                TextOut(hdc, 705, 230, currentInfo, wcslen(currentInfo));
+
+                TextOut(hdc, 705, 260, L"최고 점수", 5);
+                TextOut(hdc, 705, 290, bestInfo, wcslen(bestInfo));
+            }
+
             ///게임 일시정지 알리기
             if (gameRunning == 1)
             {
@@ -881,6 +987,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             if (gameRunning == 2)
             {
                 TextOut(hdc, 250, 400, L"게임 오버 ! 다음 기회를 노려보세요 ♬", 22);
+                TextOut(hdc, 280, 430, L"<space를 눌러 새 게임하기>", 18);
             }
 
             EndPaint(hWnd, &ps);
