@@ -1,4 +1,4 @@
-﻿// jumpjump.cpp : 애플리케이션에 대한 진입점을 정의합니다.
+﻿    // jumpjump.cpp : 애플리케이션에 대한 진입점을 정의합니다.
 //
 #include "framework.h"
 #include "jumpjump.h"
@@ -146,13 +146,13 @@ float velocityY = 0;
 int gameRunning = 0;
 
 ///남은 라이프 시간 (초)
-int lifeTime = 60;
+int lifeTime = 30;
 
 ///라이프 타이머가 시작되었는지 확인
 bool lifeTimerStarted = false;
 
 ///라이프 게이지 바
-RECT lifeBar = { 800, 100, 830, 700 };
+RECT lifeBar = { 800, 100, 830, 400 };
 
 ///스크롤상태 변수 선언 true->스크롤중 false->스크롤하지않음
 bool isScroll = false;
@@ -169,8 +169,8 @@ RECT bgScroll = { 50,250,700,700 };
 ///플레이어 구조체 설정
 RECT player = { 350,600,400,650 };
 
-///발판 구조체 설정하기
-//RECT platform = { 250, 500, 450, 520 };
+///플레이어의 최고 도달 높이
+int playerLocation = 0;
 
 ///스코어 설정(인게임 스코어)
 int currentScore = 0;
@@ -190,11 +190,6 @@ struct Platform
 
 std::vector<Platform> platforms;
 //Platform platform = { { 250, 300, 350, 320 },0 };
-
-void Scorefunc(int x, int y)
-{
-
-}
 
 void AddPlatform(int x, int y, int type)
 {
@@ -243,10 +238,6 @@ void AddPlatform(int x, int y, int type)
 
 void CreateRandomPlatform(int minY, int maxY, std::vector<int> basicY)
 {
-    /////type0의 발판을 3~5개 중에 만든다
-//for (int i = 0; i < rand() % 5 + 3; i++) {
-//    AddPlatform(rand() % 581 + 50, rand() % 631 + 50, 0);
-//}
 
     ///이미 생성된 발판들의 실제 y좌표를 공유하기 위함
     std::vector<int> usedY = basicY;
@@ -354,13 +345,6 @@ int basicPathLastY = 0;
 /// 최소 길 보장(y좌표는 일정 간격을 둔다. 플레이어가 이동할 수 있게 하기 위함)
 void CreateBasicPath()
 {
-    //wchar_t debugText[100];
-
-    //swprintf_s(debugText, 100,
-    //    L"호출 내부 basicPathLastY : %d\n",
-    //    basicPathLastY);
-
-    //OutputDebugString(debugText);
 
     ///재미를 위해 기본 경로에 깨짐 발판 무조건 추가
     int platformType[6] = { 0, 0, 0, 2, 2, 2 };
@@ -478,7 +462,7 @@ void ResetGame(HWND hWnd)
     isScroll = false;
 
     ///라이프 시간 초기화
-    lifeTime = 60;
+    lifeTime = 30;
 
     ///라이프 타이머 시작 여부 초기화
     lifeTimerStarted = false;
@@ -578,7 +562,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     gameRunning = 2;
                 }
             }
-
             ///스크롤 생기기 전의 점수 계산
             if (bgScroll.top < nextTop && velocityY < 0)
             {
@@ -638,13 +621,26 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     platforms[i].position.bottom -= scrollAmount;
                 }
 
+                ///처음 생성했던 발판이 원래 위치로 돌아왔는지 확인
+                if (platforms[0].position.bottom <= bg.bottom)
+                {
+                    ///게임오버
+                    gameRunning = 2;
+                    velocityY = 0;
+
+                    ///화면 갱신
+                    InvalidateRect(hWnd, NULL, FALSE);
+
+                    return 0;
+                }
+
                 ///기본 경로 생성의 기준 위치를 변경
                 basicPathLastY -= scrollAmount;
 
-                if (player.top <= basicPathLastY)
-                {
-                    CreateBasicPath();
-                }
+                //if (player.top <= basicPathLastY)
+                //{
+                //    CreateBasicPath();
+                //}
 
                 ///하강 시 점수 차감
                 ///아래로 스크롤된 거리만큼 점수 차감
@@ -923,18 +919,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             ///남은 시간에 따라 게이지 색상 변경
             HBRUSH lifeBrush;
 
-            if (lifeTime > 30)
-            {
-                lifeBrush = CreateSolidBrush(RGB(0, 200, 0));
-            }
-            else if (lifeTime > 10)
-            {
-                lifeBrush = CreateSolidBrush(RGB(255, 200, 0));
-            }
-            else
-            {
-                lifeBrush = CreateSolidBrush(RGB(255, 0, 0));
-            }
+            lifeBrush = CreateSolidBrush(RGB(10, 90, 110));
 
             ///라이프 게이지 채우기
             FillRect(hdc, &lifeFill, lifeBrush);
@@ -987,7 +972,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             if (gameRunning == 2)
             {
                 TextOut(hdc, 250, 400, L"게임 오버 ! 다음 기회를 노려보세요 ♬", 22);
-                TextOut(hdc, 280, 430, L"<space를 눌러 새 게임하기>", 18);
+                if (currentScore > bestScore)
+                {
+                    TextOut(hdc, 280, 430, L"최고 점수를 등극하셨습니다!", 15);
+                }
+                TextOut(hdc, 280, 460, L"<space를 눌러 새 게임하기>", 18);
             }
 
             EndPaint(hWnd, &ps);
