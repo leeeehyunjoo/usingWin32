@@ -167,10 +167,14 @@ RECT bg = { 50,50,700,700 };
 RECT bgScroll = { 50,250,700,700 };
 
 ///플레이어 구조체 설정
-RECT player = { 350,600,400,650 };
+RECT player = { 350,630,400,680 };
 
-///플레이어의 최고 도달 높이
-int playerLocation = 0;
+///플레이어의 최고 도달 높이 기록용
+///플레이어가 기존 최고 높이를 넘어설 때 갱신된다
+int playerLocation = 680;
+
+///스크롤로 발생된 발판 이동이 얼마나 생겼는지 기록(누적)
+int worldScrollOffet = 0;
 
 ///스코어 설정(인게임 스코어)
 int currentScore = 0;
@@ -449,8 +453,14 @@ void ResetGame(HWND hWnd)
     ///기존 발판 제거
     platforms.clear();
 
+    ///플레이어 최고 달성 높이 초기화
+    playerLocation = 680;
+
+    ///누적 스크롤 초기화
+    worldScrollOffet = 0;
+
     ///플레이어 위치 초기화
-    player = { 350,600,400,650 };
+    player = { 350,630,400,680 };
 
     ///플레이어 점프 속도 초기화
     velocityY = 0;
@@ -562,11 +572,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     gameRunning = 2;
                 }
             }
+
             ///스크롤 생기기 전의 점수 계산
-            if (bgScroll.top < nextTop && velocityY < 0)
+            if (bgScroll.top < nextTop && velocityY < 0 && nextTop < playerLocation)
             {
                 totalScrollDistance += (player.top - nextTop);
                 currentScore = totalScrollDistance;
+            }
+
+            ///플레이어의 최고 도달 높이 기록
+            if (nextTop < playerLocation)
+            {
+                playerLocation = nextTop;
             }
 
             ///상승 스크롤
@@ -587,6 +604,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     platforms[i].position.bottom += scrollAmount;
                 }
 
+                worldScrollOffet += scrollAmount;
+
                 ///기본 경로 생성 기준 변경
                 basicPathLastY += scrollAmount;
 
@@ -595,8 +614,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     CreateBasicPath();
                 }
 
+                int realLocation = player.top - worldScrollOffet;
+
                 ///위쪽으로 스크롤된 거리만큼 점수 누적
-                totalScrollDistance += scrollAmount;
+                totalScrollDistance += realLocation;
 
                 ///이동 거리를 현재 점수로 설정
                 currentScore = totalScrollDistance;
@@ -637,10 +658,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 ///기본 경로 생성의 기준 위치를 변경
                 basicPathLastY -= scrollAmount;
 
-                //if (player.top <= basicPathLastY)
-                //{
-                //    CreateBasicPath();
-                //}
+                worldScrollOffet -= scrollAmount;
 
                 ///하강 시 점수 차감
                 ///아래로 스크롤된 거리만큼 점수 차감
@@ -730,15 +748,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
         //시드 초기화
         srand(time(NULL));
-        //wchar_t debugText[100];
-
-        //swprintf_s(debugText, 100,
-        //    L"호출 직전 player.bottom : %d / basicPathLastY : %d\n",
-        //    player.bottom, basicPathLastY);
-
-        //OutputDebugString(debugText);
-
-        //OutputDebugString(L"CreateBasicPath 호출\n");
 
         CreateBasicPath();
     }
